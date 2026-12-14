@@ -1,6 +1,7 @@
 import { ApiRequestError, ExchangeClient, HttpTransport, InfoClient } from "@nktkas/hyperliquid";
 import { formatPrice, formatSize, SymbolConverter } from "@nktkas/hyperliquid/utils";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
+import type { A2MManagedExecutor } from "./a2m";
 import { config } from "./config";
 import { accountFromClearinghouse, fillDir, FillPnlBook, type ClearinghouseLike, type FillPnlLike, type VenueAccount } from "./account";
 import { quotePrice, takerPrice } from "./book";
@@ -12,10 +13,11 @@ type Ex = ExchangeClient;
 
 type QuoteBase = Required<Pick<Quote, "side" | "reduceOnly" | "capped" | "taker">>;
 
-/** Hyperliquid perp: Alo post-only quotes, modify when the side stays put. */
+/** Hyperliquid perp: direct Alo/Ioc quotes or zero-key A2M managed Ioc execution. */
 export class Market {
   readonly wallet: PrivateKeyAccount | null;
-  readonly watchAddress: `0x${string}` | null;
+  watchAddress: `0x${string}` | null;
+  readonly managed: A2MManagedExecutor | null;
   readonly coin: string;
   readonly pair: string;
   readonly label: string;
@@ -35,6 +37,7 @@ export class Market {
   readonly fillPrints: { ts: number; side: Side; price: number; size: number; dir?: Fill["dir"]; hash?: string }[] = [];
   onVenueFill: ((fill: { ts: number; side: Side; price: number; size: number; dir?: Fill["dir"]; hash?: string }) => void) | null = null;
   onAccountRefresh: (() => void) | null = null;
+  onAddressChange: ((addr: `0x${string}`) => void) | null = null;
 
   get chartPoints() {
     return this.feed.chart.points;
@@ -52,17 +55,19 @@ export class Market {
     return this.feed.chart.closes(limit);
   }
 
-  constructor(private feed: Feed, sleeve: SleeveConfig) {
+  constructor(private feed: Feed, sleeve: SleeveConfig, managed: A2MManagedExecutor | null = null) {
     this.coin = sleeve.coin;
     this.pair = sleeve.pair;
     this.label = sleeve.label;
     this.watchAddress = sleeve.watchAddress ?? null;
+    this.managed = managed;
     const restoration = process.env.RESTORATION_MODE === "true";
     const executionEnabled = !restoration && process.env.EXECUTION_ENABLED !== "false";
     if (restoration && sleeve.privateKey) {
       throw new Error(`RESTORATION_MODE rejects private key on ${sleeve.coin}`);
     }
-    this.wallet = executionEnabled && sleeve.privateKey ? privateKeyToAccount(sleeve.privateKey) : null;
+    // Zero venue keys in A2M managed mode.
+    this.wallet = !this.managed && executionEnabled && sleeve.privateKey ? privateKeyToAccount(sleeve.privateKey) : null;
     const transport = new HttpTransport({ isTestnet: config.hlTestnet });
     this.info = new InfoClient({ transport });
     if (this.wallet) this.ex = new ExchangeClient({ transport, wallet: this.wallet });
@@ -72,8 +77,12 @@ export class Market {
     return this.wallet?.address ?? this.watchAddress;
   }
 
+  get managedEnabled() {
+    return !!this.managed;
+  }
+
   get signingEnabled() {
-    return !!this.ex;
+    return !!this.ex || (!!this.managed && !config.dryRun);
   }
 
   quoteSize(mid: number): number {
@@ -106,9 +115,13 @@ export class Market {
     const net = config.hlTestnet ? "testnet" : "mainnet";
     const mode = config.restorationMode
       ? "RESTORATION read-only"
-      : config.dryRun
-        ? "DRY RUN"
-        : `wallet ${this.address}`;
+      : this.managed
+        ? config.dryRun
+          ? `A2M CHECK (${this.managed.baseUrl}, 0 keys)`
+          : `A2M MANAGED (${this.managed.baseUrl}, 0 keys)`
+        : config.dryRun
+          ? "DRY RUN"
+          : `wallet ${this.address}`;
     console.log(`hyperliquid · ${this.pair} ${net} · ${this.coin} asset ${this.assetId} · szDecimals ${this.szDecimals} · max ${this.maxLeverage}x · ${mode}`);
     if (this.address) {
       const a = this.account;
@@ -117,6 +130,17 @@ export class Market {
       const entry = a?.entryPrice != null ? ` @ ${a.entryPrice}` : "";
       console.log(`${this.label} · withdrawable $${this.margin.usdc.toFixed(2)} · account $${(a?.accountValue ?? 0).toFixed(2)} · ${side} ${size} ${this.coin}${entry}`);
     }
+  }
+
+  attachWatchAddress(addr: `0x${string}`) {
+    if (this.watchAddress?.toLowerCase() === addr.toLowerCase()) return;
+    this.watchAddress = addr;
+    this.feed.onClearinghouse = (state) => this.applyClearinghouse(state);
+    this.feed.onUserPnl = (fill) => this.noteFill(fill);
+    this.feed.watchUser(addr);
+    this.onAddressChange?.(addr);
+    void this.refresh();
+    void this.seedFills();
   }
 
   private async clearOpen() {
@@ -190,6 +214,7 @@ export class Market {
 
   async setLeverage(raw: number): Promise<number> {
     const leverage = Math.max(1, Math.min(this.maxLeverage, Math.round(raw)));
+    if (this.managed) return leverage;
     if (!this.ex) return leverage;
     if (this.account?.leverage === leverage) return leverage;
     try {
@@ -202,20 +227,48 @@ export class Market {
     }
   }
 
-  /** Entries rest post-only. Exits cross as Ioc so they do not wait on a taker. */
-  async send(side: Side, sizeSz: number, book: Book, cancel: number[], reduceOnly = false, taker = false): Promise<Quote> {
+  /** Direct entries rest post-only; exits and A2M managed orders cross as Ioc. */
+  async send(
+    side: Side,
+    sizeSz: number,
+    book: Book,
+    cancel: number[],
+    reduceOnly = false,
+    taker = false,
+    leverage?: number,
+  ): Promise<Quote> {
     const size = lot(sizeSz, this.szDecimals);
-    const base: QuoteBase = { side, reduceOnly, capped: false, taker };
+    const useTaker = taker || !!this.managed;
+    const base: QuoteBase = { side, reduceOnly, capped: false, taker: useTaker };
     if (size <= 0) {
       return { ...base, price: 0, size: 0, txHash: null, cancel, status: "reverted", orderId: null };
     }
-    const px = taker
+    const px = useTaker
       ? Number(formatPrice(takerPrice(side, book, this.szDecimals), this.szDecimals))
       : this.restingPx(side, book);
+    if (this.managed) {
+      const outcome = await this.managed.submit({
+        coin: this.coin,
+        side,
+        size,
+        price: px,
+        szDecimals: this.szDecimals,
+        reduceOnly,
+        leverage: reduceOnly ? undefined : leverage,
+        dryRun: config.dryRun,
+      });
+      if (outcome.accountAddress && !this.watchAddress) {
+        this.attachWatchAddress(outcome.accountAddress);
+      }
+      if (outcome.filled && !config.dryRun) {
+        this.refresh().catch(() => {});
+      }
+      return outcome.quote;
+    }
     if (!this.ex) {
       return { ...base, price: px, size, txHash: null, cancel, status: "sim", orderId: null };
     }
-    return taker ? this.sendTaker(size, px, base) : this.sendMaker(size, px, cancel, base);
+    return useTaker ? this.sendTaker(size, px, base) : this.sendMaker(size, px, cancel, base);
   }
 
   /** Post-only price, clamped so it can never cross and get rejected. */

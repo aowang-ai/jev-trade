@@ -19,4 +19,22 @@ interface Env {
   TYPESAFE_API_KEY?: string;
   AI_GATEWAY_API_KEY?: string;
   WALLETS_JSON?: string;
+  RESTORATION_MODE?: string;
+  EXECUTION_ENABLED?: string;
+  EXECUTION_PROVIDER?: string;
+  A2M_BASE_URL?: string;
+  A2M_AGENT_TOKEN?: string;
+  A2M_TOKENS_JSON?: string;
+  A2M_WATCH_ADDRESS?: string;
+  A2M_ORDER_COOLDOWN_MS?: string;
+  A2M_POLL_ATTEMPTS?: string;
+  READ_ONLY_WALLETS_JSON?: string;
+  HISTORY_DATA_DIR?: string;
+  HISTORY_R2_BUCKET?: string;
+  HISTORY_AUTO_LOAD_R2_KEY?: string;
+  HISTORY_PERSIST_R2_KEY?: string;
+  HISTORY_IMPORT_SECRET?: string;
+  R2_S3_ENDPOINT?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
 }

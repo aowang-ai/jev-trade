@@ -36,6 +36,7 @@ export class Trader {
   private position = { sz: 0, costUsd: 0 };
   private totals: Totals = emptyTotals();
   private jevPauseUntil = 0;
+  private lastManagedOpenAt = 0;
 
   constructor(
     private market: Market,
@@ -109,9 +110,19 @@ export class Trader {
 
   private enqueueQuote(block: number, decision: ModelDecision, plan: QuotePlan, book: Book) {
     if (!config.executionEnabled) return;
+    if (this.market.managedEnabled && !plan.reduceOnly && config.a2mOrderCooldownMs > 0) {
+      if (Date.now() - this.lastManagedOpenAt < config.a2mOrderCooldownMs) return;
+      this.lastManagedOpenAt = Date.now();
+    }
     const seq = ++this.sendSeq;
     this.exchangeTail = this.exchangeTail.catch(() => {}).then(async () => {
       if (seq !== this.sendSeq) return;
+      if (this.market.managedEnabled) {
+        const quote = await this.market.send(plan.side, plan.size, book, [], plan.reduceOnly, true, decision.leverage);
+        if (seq !== this.sendSeq) return;
+        this.applyPosted(block, quote);
+        return;
+      }
       // An exit skips the leverage write: nothing about it depends on margin, and
       // the extra round trip is pure delay on the one order that has to land now.
       if (!plan.taker) {
@@ -119,7 +130,7 @@ export class Trader {
         if (seq !== this.sendSeq) return;
       }
       const cancel = [...this.orders.keys()].filter((id) => id > 0);
-      const quote = await this.market.send(plan.side, plan.size, book, cancel, plan.reduceOnly, plan.taker);
+      const quote = await this.market.send(plan.side, plan.size, book, cancel, plan.reduceOnly, plan.taker, decision.leverage);
       if (seq !== this.sendSeq) return;
       this.applyPosted(block, quote);
     });
@@ -128,6 +139,7 @@ export class Trader {
   /** Jev held. Pull the standing quote so an order it no longer wants cannot get hit. */
   private enqueueStandDown() {
     if (!config.executionEnabled) return;
+    if (this.market.managedEnabled) return;
     const seq = ++this.sendSeq;
     this.exchangeTail = this.exchangeTail.catch(() => {}).then(async () => {
       if (seq !== this.sendSeq) return;

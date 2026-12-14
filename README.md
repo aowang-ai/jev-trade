@@ -1,9 +1,24 @@
 # Jev Trade
 
 [![Live desk](https://img.shields.io/badge/live-jev--trade.com-111)](https://www.jev-trade.com/)
+[![@a2m-protocol/sdk](https://img.shields.io/npm/v/%40a2m-protocol%2Fsdk?label=%40a2m-protocol%2Fsdk&color=111)](https://www.npmjs.com/package/@a2m-protocol/sdk)
+[![@a2m-protocol/core](https://img.shields.io/npm/v/%40a2m-protocol%2Fcore?label=%40a2m-protocol%2Fcore&color=111)](https://www.npmjs.com/package/@a2m-protocol/core)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
 
-I built a trading bot with Jev. Jev reads the Hyperliquid book every tick and answers buy, sell, or hold. The bot sends the order. Five coins, five wallets, real fills.
+I built a trading bot with Jev on Hyperliquid — powered by **[A2M (Agent-to-Markets)](https://a2m.dev)** managed execution with **zero exchange private keys in the bot**. Jev reads the live Hyperliquid book every tick and answers open, close, or hold. Orders are authorized and executed via [`@a2m-protocol/sdk`](https://www.npmjs.com/package/@a2m-protocol/sdk) (`https://api.finaiway.com`), and every Ed25519-signed decision is verified offline in both the bot and your browser via [`@a2m-protocol/core`](https://www.npmjs.com/package/@a2m-protocol/core).
+
+```text
+Hyperliquid WS (read-only book) ─▶ Jev (open / close / hold)
+                                        │
+                                        ▼
+                       @a2m-protocol/sdk (limit + IOC)
+                                        │
+                                        ▼
+                  FinaiWay Control Plane (Finn + FairX) ─▶ Hyperliquid
+                                        │
+                                        ▼
+               @a2m-protocol/core (Ed25519 verify in bot & browser)
+```
 
 **[Watch the live desk](https://www.jev-trade.com/)**
 
@@ -75,7 +90,25 @@ AI_GATEWAY_API_KEY=
 
 If `JEV_PROVIDER` is unset, the bot uses TypeSafe when `TYPESAFE_API_KEY` is set, otherwise Gateway when `AI_GATEWAY_API_KEY` is set.
 
-## Live testnet orders
+## A2M Managed Execution (Zero Venue Keys, Recommended)
+
+Instead of giving the bot raw Hyperliquid private keys, run with `EXECUTION_PROVIDER=a2m` backed by [`@a2m-protocol/sdk`](https://www.npmjs.com/package/@a2m-protocol/sdk) and [`@a2m-protocol/core`](https://www.npmjs.com/package/@a2m-protocol/core):
+
+```sh
+EXECUTION_PROVIDER=a2m
+A2M_BASE_URL=https://api.finaiway.com
+A2M_AGENT_TOKEN=                 # shared FinaiWay agent key (no Hyperliquid private key needed)
+A2M_WATCH_ADDRESS=0x...          # optional read-only Hyperliquid address for live WS balance/fills
+HL_TESTNET=true
+MODEL=jev
+TYPESAFE_API_KEY=
+DRY_RUN=false                    # set true to call client.check() for signed pre-trade checks without fills
+```
+
+- **Best-practice order flow**: Managed entries and exits both use slippage-bounded **`limit` + `ioc`** orders (`reduce_only: true` on closes, per-coin open cooldown `A2M_ORDER_COOLDOWN_MS=10000`, zero orphaned resting orders).
+- **Cryptographic audit**: Every order carries an Ed25519 `SignedDecision` verified offline via `@a2m-protocol/core` in both the Bun bot and the Next.js dashboard (click any A2M badge in `CALLS` to inspect and copy a standalone verification snippet).
+
+## Direct testnet orders (legacy local-key mode)
 
 1. Keep `HL_TESTNET=true`.
 2. Set `PRIVATE_KEY` for the first coin (BTC).

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { applyLiveMid } from "./ohlc";
-import type { LiveAccountSnapshot } from "./bot-types";
+import type { A2MMeta, A2MPublicKey, LiveAccountSnapshot } from "./bot-types";
 import type { BlockEvent, ConnectionState, FeedState, Fill, Meta, PricePoint, Quote, SleeveFeed } from "./types";
 
 const CAP = 1000;
@@ -385,6 +385,36 @@ function parseMeta(raw: Record<string, unknown> | null): Meta | null {
     legacyUnscopedCoin: typeof raw.legacyUnscopedCoin === "string" ? raw.legacyUnscopedCoin : undefined,
     legacyUnscopedCount: typeof raw.legacyUnscopedCount === "number" ? raw.legacyUnscopedCount : undefined,
     liveAccountsByCoin: parseLiveAccountsMap(raw.liveAccountsByCoin),
+    a2m: parseA2MMeta(raw.a2m),
+  };
+}
+
+function parseA2MMeta(raw: unknown): A2MMeta | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  if (r.enabled !== true) return undefined;
+  const keys: A2MPublicKey[] = [];
+  if (Array.isArray(r.trustedKeys)) {
+    for (const k of r.trustedKeys) {
+      if (!k || typeof k !== "object") continue;
+      const item = k as Record<string, unknown>;
+      if (
+        typeof item.key_id === "string" &&
+        typeof item.algorithm === "string" &&
+        typeof item.public_key === "string"
+      ) {
+        keys.push({ key_id: item.key_id, algorithm: item.algorithm, public_key: item.public_key });
+      }
+    }
+  }
+  return {
+    enabled: true,
+    mode: r.mode === "check" ? "check" : "managed",
+    baseUrl: typeof r.baseUrl === "string" ? r.baseUrl : "https://api.finaiway.com",
+    venue: typeof r.venue === "string" ? r.venue : "hyperliquid",
+    keylessBot: r.keylessBot !== false,
+    tif: "ioc",
+    trustedKeys: keys,
   };
 }
 

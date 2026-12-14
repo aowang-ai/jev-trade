@@ -50,6 +50,12 @@ test("sleevePnl splits open mark pnl from closed fills", () => {
   expect(portfolioBalanceView({ BTC: open }, { BTC: { ...live.BTC, status: "pending", accountValue: null } }).pending).toBe(true);
   expect(portfolioBalanceView({ BTC: open }, { BTC: { ...live.BTC, status: "unavailable", accountValue: null } }).unavailable).toBe(true);
   expect(portfolioBalanceView({ BTC: open }, { BTC: { ...live.BTC, status: "ok", accountValue: 0 } }).value).toBe(0);
+  // Shared FinaiWay Hyperliquid wallet across multiple sleeves must not multiply account equity.
+  const shared = {
+    BTC: { ...live.BTC, wallet: "0xShared", accountValue: 250 },
+    ETH: { ...live.ETH, wallet: "0xshared", accountValue: 250 },
+  };
+  expect(portfolioBalanceView({ BTC: open, ETH: flat }, shared).value).toBeCloseTo(250);
 });
 
 test("roePct is unrealized over initial margin", () => {

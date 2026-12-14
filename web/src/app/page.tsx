@@ -80,6 +80,7 @@ export default function Page() {
         balanceUnavailable={balanceView.unavailable}
         unrealized={hasBooks ? pnl.unrealized : null}
         realized={hasBooks ? pnl.realized : null}
+        a2m={feed.meta?.a2m}
       />
       <SleeveStrip
         sleeves={feed.meta?.sleeves ?? []}

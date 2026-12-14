@@ -3,6 +3,15 @@ import { existsSync } from "node:fs";
 const env = (key: string, fallback?: string) => process.env[key] ?? fallback;
 
 export type JevProvider = "typesafe" | "gateway";
+export type ExecutionProvider = "a2m" | "direct";
+
+export function resolveExecutionProvider(e: Record<string, string | undefined>): ExecutionProvider {
+  const explicit = e.EXECUTION_PROVIDER?.trim().toLowerCase();
+  if (explicit === "a2m" || explicit === "direct") return explicit;
+  if (explicit) throw new Error("EXECUTION_PROVIDER must be a2m or direct");
+  if (e.A2M_AGENT_TOKEN?.trim() || e.A2M_TOKENS_JSON?.trim()) return "a2m";
+  return "direct";
+}
 
 export function resolveJevProvider(e: {
   JEV_PROVIDER?: string;
@@ -41,6 +50,7 @@ const restorationMode = env("RESTORATION_MODE") === "true";
 const hlTestnet = env("HL_TESTNET", "true") !== "false";
 const jevProvider = resolveJevProvider(process.env);
 const jevModelId = resolveJevModelId(process.env, jevProvider);
+const executionProvider = resolveExecutionProvider(process.env);
 
 /** Restoration forbids signing keys so the bot cannot trade. */
 export function assertRestorationSafety() {
@@ -54,6 +64,16 @@ export function assertRestorationSafety() {
   if (existsWalletFile()) deny(".wallets.json");
 }
 
+/** A2M managed execution forbids local venue signing keys and requires an A2M token when live. */
+export function assertA2MSafety(e: Record<string, string | undefined> = process.env) {
+  if (e.RESTORATION_MODE === "true") return;
+  const provider = resolveExecutionProvider(e);
+  if (provider !== "a2m") return;
+  if (!e.A2M_AGENT_TOKEN?.trim() && !e.A2M_TOKENS_JSON?.trim()) {
+    throw new Error("EXECUTION_PROVIDER=a2m requires A2M_AGENT_TOKEN (or A2M_TOKENS_JSON) for https://api.finaiway.com.");
+  }
+}
+
 function existsWalletFile() {
   return existsSync(".wallets.json");
 }
@@ -64,6 +84,12 @@ export const config = {
   restorationMode,
   /** False in restoration: no mock ticks, sim fills, or ExchangeClient. */
   executionEnabled: !restorationMode && env("EXECUTION_ENABLED") !== "false",
+  executionProvider,
+  a2mBaseUrl: (env("A2M_BASE_URL", "https://api.finaiway.com") ?? "https://api.finaiway.com").replace(/\/+$/, ""),
+  a2mAgentToken: env("A2M_AGENT_TOKEN")?.trim() || undefined,
+  a2mWatchAddress: env("A2M_WATCH_ADDRESS")?.trim() ? hexAddress(env("A2M_WATCH_ADDRESS")!.trim()) : undefined,
+  a2mOrderCooldownMs: Math.max(0, Number(env("A2M_ORDER_COOLDOWN_MS", "10000"))),
+  a2mPollAttempts: Math.max(0, Number(env("A2M_POLL_ATTEMPTS", "2"))),
   hlTestnet,
   networkLabel: hlTestnet ? "hyperliquid-testnet" : "hyperliquid-mainnet",
   tickMs: Number(env("TICK_MS", "2000")),
@@ -72,7 +98,7 @@ export const config = {
   explorerTx: hlTestnet
     ? "https://app.hyperliquid-testnet.xyz/explorer/tx/"
     : "https://app.hyperliquid.xyz/explorer/tx/",
-  privateKey: restorationMode ? undefined : env("PRIVATE_KEY"),
+  privateKey: restorationMode || executionProvider === "a2m" ? undefined : env("PRIVATE_KEY"),
   dryRun,
   /** Target notional of one post-only quote. */
   quoteUsd: Number(env("QUOTE_USD", "40")),
