@@ -98,18 +98,17 @@ export default function Header({
               className={styles.a2mBadge}
               onClick={() => setShowA2M((v) => !v)}
               aria-expanded={showA2M}
-              title="Managed execution via @a2m-protocol/sdk · Browser Ed25519 verification via @a2m-protocol/core"
+              title="Powered by @a2m-protocol/sdk · Browser Ed25519 verification via @a2m-protocol/core"
             >
+              <span className={styles.a2mPrefix}>Powered by</span>
               <span>A2M</span>
-              <span>·</span>
-              <span>{a2m.mode === "check" ? "CHECK" : "0 KEYS"}</span>
             </button>
             {showA2M ? (
-              <div className={styles.a2mPopover} role="dialog" aria-label="A2M Protocol Managed Execution">
-                <div className={styles.a2mPopTitle}>MANAGED BY A2M PROTOCOL</div>
+              <div className={styles.a2mPopover} role="dialog" aria-label="Powered by A2M Protocol">
+                <div className={styles.a2mPopTitle}>POWERED BY A2M PROTOCOL</div>
                 <div className={styles.a2mPopDesc}>
-                  Zero Hyperliquid private keys in this bot. Orders are authorized and executed via{" "}
-                  <code>@a2m-protocol/sdk</code> and Ed25519-verified in your browser via{" "}
+                  Orders are authorized and executed via <code>@a2m-protocol/sdk</code> without exposing Hyperliquid
+                  private keys to the bot, and every decision is Ed25519-verified in your browser via{" "}
                   <code>@a2m-protocol/core</code>.
                 </div>
                 <div className={styles.a2mPopMeta}>

@@ -68,17 +68,22 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 7px;
+  padding: 3px 8px;
   border: 1px solid var(--border);
   background: var(--ink);
   color: var(--bg);
   font-family: var(--font-mono), "IBM Plex Mono", monospace;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.a2mPrefix {
+  font-weight: 500;
+  opacity: 0.78;
 }
 
 .a2mBadge:hover {
