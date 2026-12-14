@@ -18,8 +18,10 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.888.0",
+    "@a2m-protocol/core": "^0.1.0",
+    "@a2m-protocol/sdk": "^0.1.0",
     "@ai-sdk/gateway": "^4.0.85",
+    "@aws-sdk/client-s3": "^3.888.0",
     "@nktkas/hyperliquid": "^0.33.3",
     "@typesafe-ai/sdk": "^0.6.0",
     "ai": "^7.0.105",

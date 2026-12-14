@@ -56,8 +56,17 @@ export function portfolioBalanceView(
     let anyOk = false;
     let pending = false;
     let unavailable = false;
+    const seenWallets = new Set<string>();
     for (const row of Object.values(live)) {
       if (row.status === "ok" && typeof row.accountValue === "number" && Number.isFinite(row.accountValue)) {
+        const walletKey = row.wallet ? row.wallet.toLowerCase() : null;
+        if (walletKey) {
+          if (seenWallets.has(walletKey)) {
+            anyOk = true;
+            continue;
+          }
+          seenWallets.add(walletKey);
+        }
         sum += row.accountValue;
         anyOk = true;
       } else if (row.status === "pending") pending = true;

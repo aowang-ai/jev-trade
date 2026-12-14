@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import type { A2MMeta } from "@/lib/bot-types";
 import { fmtSignedUsd, fmtUsd } from "@/lib/format";
 import Logo from "@/components/Logo/Logo";
 import { Bone } from "@/components/Skeleton/Skeleton";
@@ -12,6 +14,7 @@ export interface HeaderProps {
   balanceUnavailable?: boolean;
   unrealized: number | null;
   realized: number | null;
+  a2m?: A2MMeta;
 }
 
 function Score({
@@ -53,8 +56,34 @@ function GitHubMark() {
   );
 }
 
-export default function Header({ connection, balance, balancePending, balanceUnavailable, unrealized, realized }: HeaderProps) {
+export default function Header({
+  connection,
+  balance,
+  balancePending,
+  balanceUnavailable,
+  unrealized,
+  realized,
+  a2m,
+}: HeaderProps) {
   const live = connection === "live";
+  const [showA2M, setShowA2M] = useState(false);
+  const popRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (!showA2M) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (popRef.current && !popRef.current.contains(e.target as Node)) setShowA2M(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowA2M(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [showA2M]);
 
   return (
     <div className={styles.header}>
@@ -62,6 +91,52 @@ export default function Header({ connection, balance, balancePending, balanceUna
         <Logo size={20} />
         <h1 className={styles.brand}>Jev Trade</h1>
         <p className={styles.tagline}>Live Jev trading bot</p>
+        {a2m?.enabled ? (
+          <span className={styles.a2mWrap} ref={popRef}>
+            <button
+              type="button"
+              className={styles.a2mBadge}
+              onClick={() => setShowA2M((v) => !v)}
+              aria-expanded={showA2M}
+              title="Managed execution via @a2m-protocol/sdk · Browser Ed25519 verification via @a2m-protocol/core"
+            >
+              <span>A2M</span>
+              <span>·</span>
+              <span>{a2m.mode === "check" ? "CHECK" : "0 KEYS"}</span>
+            </button>
+            {showA2M ? (
+              <div className={styles.a2mPopover} role="dialog" aria-label="A2M Protocol Managed Execution">
+                <div className={styles.a2mPopTitle}>MANAGED BY A2M PROTOCOL</div>
+                <div className={styles.a2mPopDesc}>
+                  Zero Hyperliquid private keys in this bot. Orders are authorized and executed via{" "}
+                  <code>@a2m-protocol/sdk</code> and Ed25519-verified in your browser via{" "}
+                  <code>@a2m-protocol/core</code>.
+                </div>
+                <div className={styles.a2mPopMeta}>
+                  <span>Mode: {a2m.mode === "check" ? "pre-trade check (dry-run)" : "managed IOC execution"}</span>
+                  <span>Control plane: {a2m.baseUrl}</span>
+                  <span>
+                    Keys:{" "}
+                    {a2m.trustedKeys.length
+                      ? a2m.trustedKeys.map((k) => k.key_id).join(", ")
+                      : "loading..."}
+                  </span>
+                </div>
+                <div className={styles.a2mPopLinks}>
+                  <a href="https://www.npmjs.com/package/@a2m-protocol/sdk" target="_blank" rel="noreferrer">
+                    @a2m-protocol/sdk
+                  </a>
+                  <a href="https://www.npmjs.com/package/@a2m-protocol/core" target="_blank" rel="noreferrer">
+                    @a2m-protocol/core
+                  </a>
+                  <a href="https://a2m.dev" target="_blank" rel="noreferrer">
+                    a2m.dev
+                  </a>
+                </div>
+              </div>
+            ) : null}
+          </span>
+        ) : null}
         <span className={styles.links}>
           <a
             className={styles.link}

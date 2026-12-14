@@ -1,4 +1,5 @@
-import { config, assertRestorationSafety } from "./config";
+import { A2MManagedExecutor } from "./a2m";
+import { config, assertA2MSafety, assertRestorationSafety } from "./config";
 import { Feed } from "./feed";
 import { HistoryStore } from "./history-store";
 import { LEGACY_UNSCOPED_COIN } from "./history-import";
@@ -12,6 +13,7 @@ import { Trader } from "./trader";
 import type { BlockEvent, Fill, Meta, Quote, Timing } from "./types";
 
 assertRestorationSafety();
+assertA2MSafety();
 
 const historyStore = new HistoryStore();
 
@@ -28,13 +30,39 @@ await bootstrapHistory();
 const specs = loadSleeves();
 if (!specs.length) throw new Error("no sleeves");
 
+const a2mExecutors = new Map<string, A2MManagedExecutor>();
+let primaryA2M: A2MManagedExecutor | null = null;
+if (config.executionProvider === "a2m" && !config.restorationMode) {
+  for (const spec of specs) {
+    if (!spec.a2mToken) continue;
+    let exec = a2mExecutors.get(spec.a2mToken);
+    if (!exec) {
+      exec = new A2MManagedExecutor({
+        baseUrl: config.a2mBaseUrl,
+        token: spec.a2mToken,
+        venue: "hyperliquid",
+        pollAttempts: config.a2mPollAttempts,
+      });
+      try {
+        await exec.init();
+      } catch (e) {
+        console.warn(`a2m trust keys fetch failed: ${(e as Error).message}`);
+      }
+      a2mExecutors.set(spec.a2mToken, exec);
+      primaryA2M ??= exec;
+    }
+  }
+}
+
 const views: SleeveView[] = [];
 const markets: Market[] = [];
 const first = specs[0]!;
 const meta: Meta = {
   model: config.model,
   wallet: null,
-  dryRun: config.dryRun || specs.every((s) => !s.privateKey),
+  dryRun:
+    config.dryRun ||
+    (config.executionProvider === "a2m" ? specs.every((s) => !s.a2mToken) : specs.every((s) => !s.privateKey)),
   market: first.pair,
   startedAt: Date.now(),
   venue: "hyperliquid",
@@ -50,6 +78,7 @@ const meta: Meta = {
   legacyUnscopedCoin: LEGACY_UNSCOPED_COIN,
   legacyUnscopedCount: historyStore.stats().coins[LEGACY_UNSCOPED_COIN]?.events ?? 0,
   liveAccountsByCoin: {},
+  ...(primaryA2M ? { a2m: primaryA2M.meta(config.dryRun) } : {}),
 };
 
 let server: ReturnType<typeof startServer> | undefined;
@@ -70,9 +99,16 @@ for (const spec of specs) {
         });
       };
       await feed.connect();
-      const market = new Market(feed, spec);
+      const managed = spec.a2mToken ? a2mExecutors.get(spec.a2mToken) ?? null : null;
+      const market = new Market(feed, spec, managed);
       markets.push(market);
       await market.init();
+      market.onAddressChange = (addr) => {
+        const entry = meta.sleeves.find((s) => s.coin === market.coin);
+        if (entry) entry.wallet = addr;
+        if (spec === first) meta.wallet = addr;
+        server?.invalidateSnapshot();
+      };
       market.onAccountRefresh = () => {
         if (!meta.liveAccountsByCoin) meta.liveAccountsByCoin = {};
         const row = liveAccountFromMarket(market);
@@ -117,9 +153,13 @@ for (const spec of specs) {
       const addr = market.address;
       const label = config.restorationMode
         ? `RESTORATION ${addr ?? "no watch address"}`
-        : config.dryRun || !spec.privateKey
-          ? "DRY RUN"
-          : String(addr);
+        : managed
+          ? config.dryRun
+            ? `A2M CHECK (${managed.baseUrl}, 0 keys)`
+            : `A2M MANAGED (${managed.baseUrl}, 0 keys${addr ? ` · ${addr}` : ""})`
+          : config.dryRun || !spec.privateKey
+            ? "DRY RUN"
+            : String(addr);
       console.log(`sleeve ${spec.label} ${spec.pair} ${label}`);
       lastErr = null;
       break;
@@ -194,6 +234,13 @@ function onFill(coin: string) {
 function onQuote(coin: string) {
   return (block: number, quote: Quote) => {
     server?.broadcastQuote(coin, block, quote);
-    if (quote.status !== "placed") console.log(`${coin} #${block} ${quote.status.toUpperCase()} ${quote.side} @ ${quote.price}`);
+    if (quote.a2m) {
+      const a = quote.a2m;
+      const sig = a.serverVerified ? "✓" : "✗";
+      const code = a.code ? ` ${a.code}` : "";
+      console.log(`${coin} #${block} A2M ${a.verdict}${code} Ed25519 ${sig} ${quote.side.toUpperCase()} ${quote.size} @ ${quote.price} (${quote.status})`);
+    } else if (quote.status !== "placed") {
+      console.log(`${coin} #${block} ${quote.status.toUpperCase()} ${quote.side} @ ${quote.price}`);
+    }
   };
 }

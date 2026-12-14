@@ -17,7 +17,66 @@ export interface Book {
   depthBps: { [band: string]: { bid: number; ask: number } };
 }
 
-/** This tick's order. Entries are post-only limits, exits are Ioc takers. */
+export interface A2MPublicKey {
+  key_id: string;
+  algorithm: string;
+  public_key: string;
+}
+
+export interface A2MSignedDecision {
+  decision: Record<string, unknown> & {
+    schema_version: number;
+    key_id: string;
+    decision_id: string;
+    intent_id: string;
+    verdict: string;
+    enforcement: string;
+    instrument: string;
+    side?: Side;
+    qty?: string;
+    requested_qty?: string;
+    order_type: string;
+    limit_price?: string;
+    time_in_force: string;
+    reduce_only: boolean;
+    leverage: string;
+    code?: string;
+    message?: string;
+    issued_at: string;
+    expires_at: string;
+  };
+  signature: string;
+}
+
+export interface A2MQuoteAudit {
+  mode: "managed" | "check";
+  decisionId: string;
+  intentId: string;
+  clientOrderId?: string;
+  venueOrderId?: string;
+  orderState?: string;
+  verdict: string;
+  enforcement?: string;
+  code?: string;
+  message?: string;
+  requestedQty?: string;
+  approvedQty?: string;
+  serverVerified: boolean;
+  keyId: string;
+  signedDecision: A2MSignedDecision;
+}
+
+export interface A2MMeta {
+  enabled: boolean;
+  mode: "managed" | "check";
+  baseUrl: string;
+  venue: string;
+  keylessBot: boolean;
+  tif: "ioc";
+  trustedKeys: A2MPublicKey[];
+}
+
+/** This tick's order. Direct entries rest post-only; exits and A2M managed orders cross as Ioc. */
 export interface Quote {
   side: Side;
   price: number;
@@ -31,6 +90,8 @@ export interface Quote {
   unchanged?: boolean;
   /** Ioc order that crossed the touch instead of resting on it. */
   taker?: boolean;
+  /** A2M managed execution / pre-trade authorization audit payload. */
+  a2m?: A2MQuoteAudit;
 }
 
 /** A taker hit one of our resting orders. */
@@ -174,6 +235,8 @@ export interface Meta {
   legacyUnscopedCoin?: string;
   legacyUnscopedCount?: number;
   liveAccountsByCoin?: Record<string, LiveAccountSnapshot>;
+  /** A2M managed execution status and Ed25519 trust keys for browser verification. */
+  a2m?: A2MMeta;
 }
 
 export interface Timing {

@@ -5,6 +5,8 @@
     "": {
       "name": "jev-trade",
       "dependencies": {
+        "@a2m-protocol/core": "^0.1.0",
+        "@a2m-protocol/sdk": "^0.1.0",
         "@ai-sdk/gateway": "^4.0.85",
         "@aws-sdk/client-s3": "^3.888.0",
         "@nktkas/hyperliquid": "^0.33.3",
@@ -21,6 +23,10 @@
     },
   },
   "packages": {
+    "@a2m-protocol/core": ["@a2m-protocol/core@0.1.0", "", {}, "sha512-FF9gQuGPR+zTL9b6aHtT2eutUHJUNCLecLrmT2b+aQdoZ+q9hSeairi/3xs+eq91GkNn88syEFldO5hv2Q6bJQ=="],
+
+    "@a2m-protocol/sdk": ["@a2m-protocol/sdk@0.1.0", "", { "dependencies": { "@a2m-protocol/core": "0.1.0" } }, "sha512-k6msNtIxSOGifIIf4io5YNYhYqkfOu9F/I+uuvkCl1GXkReUFxLPyIbVE4Ge6dxNFpPMf1OJeavH4CLuIT8nZw=="],
+
     "@adraffy/ens-normalize": ["@adraffy/ens-normalize@1.11.1", "", {}, "sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ=="],
 
     "@ai-sdk/gateway": ["@ai-sdk/gateway@4.0.85", "", { "dependencies": { "@ai-sdk/provider": "4.0.17", "@ai-sdk/provider-utils": "5.0.43", "@vercel/oidc": "3.2.0" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-c8ztST/CslupqO3p7izsAuG3TlKg9mhE6mGJ42iUADsSMJIV5IOKd9AsLG33QCAY7SWs6NDO2giM/rq7bUTNlQ=="],

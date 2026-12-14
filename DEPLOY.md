@@ -84,29 +84,27 @@ curl -sS -N --max-time 5 "$BOT/events?lite=1" | head -n 5
 
 First deploy can take several minutes while the container image is built and provisioned. Expect 502s until the container is ready.
 
-### Live trading / live Jev (secrets)
+### Live A2M Managed Execution (secrets)
 
-Set secrets on the **bot** Worker (never commit values):
+The production bot runs in **zero-key A2M Managed Execution** (`EXECUTION_PROVIDER=a2m`, `A2M_BASE_URL=https://api.finaiway.com`, `MODEL=mock`, `HL_TESTNET=true`) with **no Hyperliquid private keys** stored in Cloudflare.
+
+Set these secrets on `jev-trade-bot` (never commit values):
 
 ```sh
 cd cloudflare/bot
 
-# Testnet order (optional)
-wrangler secret put PRIVATE_KEY
-# Or multi-sleeve keys:
-wrangler secret put WALLETS_JSON
+# FinaiWay A2M agent token (shared across BTC/ETH/SOL/DOGE/BNB)
+bunx wrangler secret put A2M_AGENT_TOKEN
 
-# Live Jev (optional; default deploy uses MODEL=mock)
-wrangler vars set MODEL jev
-wrangler secret put TYPESAFE_API_KEY
-# or:
-# wrangler vars set JEV_PROVIDER gateway
-# wrangler secret put AI_GATEWAY_API_KEY
+# Optional: read-only Hyperliquid testnet address for immediate WS balance/fills before first order
+bunx wrangler secret put A2M_WATCH_ADDRESS
 
-# Force simulated quotes even with keys:
-wrangler secret put DRY_RUN
-# pass value: true
+# Optional: switch MODEL=jev in wrangler.jsonc and set one of:
+bunx wrangler secret put TYPESAFE_API_KEY
+# (or set JEV_PROVIDER=gateway and `bunx wrangler secret put AI_GATEWAY_API_KEY`)
 ```
+
+To smoke-test A2M signatures without sending live orders first, set `"DRY_RUN": "true"` in `cloudflare/bot/wrangler.jsonc` — the bot will call `client.check()` on `https://api.finaiway.com/v2/finn/check` and still verify and broadcast real Ed25519 signed decisions.
 
 Plain vars you can change with `wrangler vars set` (see `cloudflare/bot/wrangler.jsonc` and `.env.example` in the repo root).
 

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { hexAddress, hexKey } from "./config";
+import { hexAddress, hexKey, resolveExecutionProvider } from "./config";
 
 export function coinPair(coin: string): string {
   return `${coin}-USD`;
@@ -16,6 +16,8 @@ export interface SleeveConfig {
   privateKey?: string;
   /** Hyperliquid user address for read-only account state (no signing). */
   watchAddress?: `0x${string}`;
+  /** A2M agent token for managed execution (zero venue keys in bot). */
+  a2mToken?: string;
 }
 
 type WalletFile = { sleeves?: { coin?: string; privateKey?: string }[] };
@@ -105,24 +107,58 @@ function loadReadOnlyWallets(): Map<string, `0x${string}`> {
   return out;
 }
 
-/** First coin can use PRIVATE_KEY. Others use WALLETS_JSON or `.wallets.json`. */
+/** Parse `A2M_TOKENS_JSON` `{ "BTC": "tok_..." }` or `{ sleeves: [{ coin, token }] }`. */
+export function parseA2MTokensJson(raw: string): Map<string, string> {
+  const out = new Map<string, string>();
+  try {
+    const parsed = JSON.parse(raw) as { sleeves?: { coin?: string; token?: string }[] } | Record<string, string>;
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.sleeves)) {
+      for (const s of parsed.sleeves ?? []) {
+        if (s.coin && typeof s.token === "string" && s.token.trim()) out.set(s.coin, s.token.trim());
+      }
+      return out;
+    }
+    if (parsed && typeof parsed === "object") {
+      for (const [coin, tok] of Object.entries(parsed as Record<string, string>)) {
+        if (coin && typeof tok === "string" && tok.trim()) out.set(coin, tok.trim());
+      }
+    }
+  } catch {
+    // ignore junk
+  }
+  return out;
+}
+
+/** First coin can use PRIVATE_KEY. Others use WALLETS_JSON or `.wallets.json`. In A2M mode, keys are never loaded. */
 export function loadSleeves(): SleeveConfig[] {
   const listed = (process.env.HL_COINS ?? "BTC,ETH,SOL,DOGE,BNB")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  const file = loadWalletKeys();
+  const restoration = process.env.RESTORATION_MODE === "true";
+  const provider = resolveExecutionProvider(process.env);
+  const keyless = restoration || provider === "a2m";
+  const file = keyless ? new Map<string, string>() : loadWalletKeys();
   const readOnly = loadReadOnlyWallets();
-  const source = process.env.RESTORATION_MODE === "true" ? undefined : process.env.PRIVATE_KEY;
+  const sharedWatch = process.env.A2M_WATCH_ADDRESS?.trim()
+    ? hexAddress(process.env.A2M_WATCH_ADDRESS.trim())
+    : undefined;
+  const a2mTokens = process.env.A2M_TOKENS_JSON?.trim()
+    ? parseA2MTokensJson(process.env.A2M_TOKENS_JSON)
+    : new Map<string, string>();
+  const sharedA2MToken = process.env.A2M_AGENT_TOKEN?.trim() || undefined;
+  const source = keyless ? undefined : process.env.PRIVATE_KEY;
   return listed.map((coin, i) => {
     const fromFile = file.get(coin);
-    const privateKey = process.env.RESTORATION_MODE === "true" ? undefined : fromFile ?? (i === 0 ? source : undefined);
+    const privateKey = keyless ? undefined : fromFile ?? (i === 0 ? source : undefined);
+    const a2mToken = !restoration && provider === "a2m" ? a2mTokens.get(coin) ?? sharedA2MToken : undefined;
     return {
       coin,
       pair: coinPair(coin),
       label: coin,
       privateKey: privateKey ? hexKey(privateKey) : undefined,
-      watchAddress: readOnly.get(coin),
+      watchAddress: readOnly.get(coin) ?? sharedWatch,
+      ...(a2mToken ? { a2mToken } : {}),
     };
   });
 }
